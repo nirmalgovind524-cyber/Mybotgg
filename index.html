@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en" class="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Universal AI Chat</title>
+    
+    <script src="https://cdn.tailwindcss.com?plugins=typography"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        gemini: { bg: '#ffffff', darkBg: '#131314', sidebar: '#f0f4f9', darkSidebar: '#1e1f20' }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <style>
+        /* Custom scrollbar for webkit */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        .dark ::-webkit-scrollbar-thumb { background: #475569; }
+        
+        /* Auto-resizing textarea cleanup */
+        textarea { resize: none; overflow-y: hidden; }
+        
+        /* Message styling overrides for markdown */
+        .prose pre { background-color: #1e293b; color: #f8fafc; padding: 1rem; border-radius: 0.5rem; overflow-x: auto; }
+        .prose p:last-child { margin-bottom: 0; }
+        
+        /* Blinking cursor for AI streaming */
+        .cursor-blink::after { content: '▋'; animation: blink 1s step-start infinite; color: #3b82f6; margin-left: 2px; }
+        @keyframes blink { 50% { opacity: 0; } }
+    </style>
+</head>
+<body class="bg-gemini-bg dark:bg-gemini-darkBg text-gray-800 dark:text-gray-200 transition-colors duration-200 flex min-h-screen relative font-sans">
+
+    <div id="loading" class="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-white dark:bg-[#131314]">
+        <i class="fa-solid fa-circle-notch fa-spin text-4xl text-blue-500 mb-4"></i>
+        <div class="text-lg font-medium text-gray-600 dark:text-gray-300">Loading App...</div>
+    </div>
+
+    <div id="app" class="hidden flex-1 flex w-full relative">
+        
+        <div id="sidebar-overlay" class="fixed inset-0 bg-black/50 z-30 hidden lg:hidden" onclick="toggleSidebar()"></div>
+
+        <aside id="sidebar" class="fixed inset-y-0 left-0 z-40 w-72 bg-gemini-sidebar dark:bg-gemini-darkSidebar transform -translate-x-full lg:translate-x-0 transition-transform duration-300 lg:sticky lg:top-0 lg:h-screen flex flex-col shadow-lg lg:shadow-none">
+            
+            <div class="p-4 flex items-center justify-between">
+                <h1 class="text-xl font-semibold px-2">AI Chat</h1>
+                <button onclick="toggleSidebar()" class="lg:hidden p-2 text-gray-500 hover:text-gray-800 dark:hover:text-gray-200 rounded-full hover:bg-gray-200 dark:hover:bg-gray-700">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+
+            <div class="px-4 pb-4">
+                <button onclick="createNewChat()" class="w-full flex items-center gap-2 bg-white dark:bg-[#282a2c] hover:bg-gray-50 dark:hover:bg-gray-700 px-4 py-3 rounded-full border border-gray-200 dark:border-gray-700 shadow-sm transition-all text-sm font-medium">
+                    <i class="fa-solid fa-plus text-blue-500"></i> New Chat
+                </button>
+            </div>
+
+            <div class="flex-1 overflow-y-auto px-2 space-y-1" id="chat-list">
+                </div>
+
+            <div class="p-4 border-t border-gray-200 dark:border-gray-700/50 space-y-1">
+                <button onclick="toggleTheme()" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors text-sm">
+                    <i id="theme-icon" class="fa-solid fa-moon w-5 text-center"></i> 
+                    <span id="theme-text">Dark Mode</span>
+                </button>
+                <button onclick="openSettings()" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors text-sm">
+                    <i class="fa-solid fa-gear w-5 text-center"></i> Settings
+                </button>
+            </div>
+        </aside>
+
+        <main class="flex-1 flex flex-col min-w-0 w-full">
+            
+            <header class="sticky top-0 z-20 flex items-center justify-between p-4 bg-gemini-bg/90 dark:bg-gemini-darkBg/90 backdrop-blur-md lg:hidden">
+                <button onclick="toggleSidebar()" class="p-2 -ml-2 text-gray-600 dark:text-gray-300 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800">
+                    <i class="fa-solid fa-bars text-xl"></i>
+                </button>
+                <h2 id="mobile-chat-title" class="font-medium text-sm truncate max-w-[200px]">New Chat</h2>
+                <button onclick="createNewChat()" class="p-2 -mr-2 text-gray-600 dark:text-gray-300 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800">
+                    <i class="fa-solid fa-pen-to-square"></i>
+                </button>
+            </header>
+
+            <div id="chat-container" class="flex-1 w-full max-w-4xl mx-auto p-4 sm:p-6 pb-32">
+                <div id="messages" class="space-y-6 flex flex-col">
+                    </div>
+            </div>
+
+            <div class="sticky bottom-0 z-20 w-full bg-gradient-to-t from-gemini-bg via-gemini-bg dark:from-gemini-darkBg dark:via-gemini-darkBg to-transparent pt-8 pb-4 sm:pb-8 px-4 sm:px-6">
+                <div class="max-w-4xl mx-auto relative rounded-3xl bg-gray-100 dark:bg-[#1e1f20] border border-transparent dark:border-gray-700 focus-within:bg-white focus-within:shadow-md dark:focus-within:bg-[#1e1f20] transition-all">
+                    <textarea 
+                        id="user-input" 
+                        rows="1" 
+                        placeholder="Ask anything..." 
+                        class="w-full max-h-48 bg-transparent py-4 pl-6 pr-14 outline-none text-base disabled:opacity-50"
+                        oninput="autoResize(this)"
+                        onkeydown="handleEnter(event)"
+                    ></textarea>
+                    <button 
+                        id="send-btn" 
+                        onclick="sendMessage()" 
+                        class="absolute right-3 bottom-3 p-2 bg-blue-500 hover:bg-blue-600 text-white rounded-full transition-colors disabled:bg-gray-300 dark:disabled:bg-gray-600 disabled:cursor-not-allowed flex items-center justify-center w-10 h-10"
+                    >
+                        <i class="fa-solid fa-arrow-up"></i>
+                    </button>
+                </div>
+                <div class="text-center mt-2 text-xs text-gray-500">
+                    Powered by OpenRouter. AI can make mistakes.
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <div id="settings-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+        <div class="bg-white dark:bg-[#1e1f20] w-full max-w-md rounded-2xl shadow-xl overflow-hidden flex flex-col max-h-[90vh]">
+            <div class="p-5 border-b border-gray-200 dark:border-gray-700 flex justify-between items-center">
+                <h2 class="text-xl font-semibold">Settings</h2>
+                <button onclick="closeSettings()" class="text-gray-500 hover:text-gray-800 dark:hover:text-white transition-colors">
+                    <i class="fa-solid fa-xmark text-xl"></i>
+                </button>
+            </div>
+            
+            <div class="p-5 overflow-y-auto flex-1 space-y-4">
+                <div>
+                    <label class="block text-sm font-medium mb-1">OpenRouter API Key <span class="text-red-500">*</span></label>
+                    <input type="password" id="setting-apikey" placeholder="sk-or-v1-..." class="w-full p-2.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-[#131314] focus:ring-2 focus:ring-blue-500 outline-none text-sm">
+                    <p class="text-xs text-gray-500 mt-1">Stored locally in your browser.</p>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium mb-1">Model</label>
+                    <input type="text" id="setting-model" placeholder="deepseek/deepseek-r1:free" class="w-full p-2.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-[#131314] focus:ring-2 focus:ring-blue-500 outline-none text-sm">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium mb-1">System Prompt</label>
+                    <textarea id="setting-system" rows="3" placeholder="You are a helpful AI assistant." class="w-full p-2.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-[#131314] focus:ring-2 focus:ring-blue-500 outline-none text-sm resize-y"></textarea>
+                </div>
+            </div>
+            
+            <div class="p-5 border-t border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-black/20 flex justify-end">
+                <button onclick="saveSettings()" class="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 rounded-lg font-medium transition-colors text-sm">
+                    Save Changes
+                </button>
+            </div>
+        </div>
+    </div>
+
+
+    <script>
+        // ==========================================
+        // 1. STATE MANAGEMENT
+        // ==========================================
+        const DEFAULT_SETTINGS = {
+            apiKey: '',
+            model: 'deepseek/deepseek-r1:free',
+            systemPrompt: 'You are a helpful, harmless, and honest AI assistant.',
+            darkMode: false
+        };
+
+        let state = {
+            settings: { ...DEFAULT_SETTINGS },
+            chats: [],
+            currentChatId
